@@ -2,7 +2,7 @@
 // Guarda la app en el equipo para que abra sin internet.
 // Primero intenta traer la versión nueva de internet (así las actualizaciones se ven al abrir la app);
 // si no hay conexión, usa la copia guardada.
-const CACHE = 'cem-dj-movil-12';
+const CACHE = 'cem-dj-movil-13';
 const FILES = ['./', 'index.html', 'app.js', 'styles.css', 'lufs.js', 'bpm.js', 'manifest.webmanifest', 'logo.jpg', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', (e) => {

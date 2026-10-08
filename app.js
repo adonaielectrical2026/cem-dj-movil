@@ -266,6 +266,7 @@ class Deck {
   constructor(k, idx) {
     this.k = k; this.idx = idx; this.el = $('#deck' + k);
     this.audio = new Audio(); this.audio.preload = 'auto';
+    this.audio.playsInline = true; this.audio.setAttribute('playsinline', '');
     try { this.audio.preservesPitch = true; this.audio.webkitPreservesPitch = true; } catch {}
     this.song = null; this.url = null; this.queue = null; this.qi = -1;
     this.cue = 0; this.pitch = 0; this.synced = false; this.noVoice = false; this.prepared = false;
@@ -372,10 +373,13 @@ class Deck {
   }
 
   async play() {
+    if (backgroundMode && document.visibilityState === 'visible') return leaveBackgroundPlayback();
     if (!this.song) return toast('Elige una canción para el deck ' + this.k + ' en la biblioteca.');
     ensureAudio();
     if (AC.state !== 'running') { try { await AC.resume(); } catch {} }
     this.prepared = false;
+    if (this.audio.ended) this.audio.currentTime = this.cue || 0;
+    prepareBackgroundMirror(this);
     try { await this.audio.play(); } catch {}
   }
   pause() { this.audio.pause(); }
@@ -432,7 +436,8 @@ class Deck {
     this.ui.play.innerHTML = playing ? ICON.pause : ICON.play;
     this.ui.cue.disabled = this.ui.sync.disabled = !this.song;
     this.showBpm();
-    if (playing) setMediaSession();
+    if (playing) { prepareBackgroundMirror(this); setMediaSession(); }
+    else syncMediaSessionState();
     updateWakeLock();
     renderMarks();
   }
@@ -458,6 +463,8 @@ class Deck {
     }
     this.vu = Math.max(lvl, this.vu - 0.025);
     const vu = $('#vu' + this.idx + ' i'); if (vu) vu.style.width = (1 - this.vu) * 100 + '%';
+    syncBackgroundMirror(this);
+    updateMediaPosition(this.audio, this.song);
   }
 }
 
@@ -558,7 +565,7 @@ function startAutoNext(d, secs) {
 let lastLive = -1;
 function autoCheck() {
   tickMix();
-  if (deckLive().idx !== lastLive) { lastLive = deckLive().idx; renderMarks(); }
+  if (deckLive().idx !== lastLive) { lastLive = deckLive().idx; prepareBackgroundMirror(deckLive(), true); renderMarks(); }
   if (!S.automix || mix) return;
   const d = deckLive(), o = decks[1 - d.idx];
   if (!d.song || d.audio.paused || (o.song && !o.audio.paused)) return;
@@ -570,7 +577,126 @@ function onDeckEnded(d) {
   d.onState();
   if (S.automix && !mix && d === deckLive()) startAutoNext(d, 0);
 }
-setInterval(autoCheck, 250); // sigue funcionando con la pantalla apagada mientras suena música
+setInterval(autoCheck, 250); // comprobación rápida con la app visible; el modo bloqueado usa eventos nativos
+
+/* ---------------- Reproducción con Android bloqueado ----------------
+   Web Audio puede perder la salida al bloquear la pantalla. Un <audio> nativo, ya iniciado y
+   sincronizado mientras la app está visible, toma el relevo al ocultarse. Al volver se entrega
+   la misma canción y posición al deck. En segundo plano se conserva Automix, sin crossfade. */
+const backgroundAudio = new Audio();
+backgroundAudio.preload = 'auto'; backgroundAudio.playsInline = true; backgroundAudio.setAttribute('playsinline', '');
+backgroundAudio.muted = true;
+let backgroundMode = false, backgroundBusy = false, backgroundUrl = null, backgroundSyncAt = 0;
+let backgroundState = { song: null, deckIdx: 0, queue: null, qi: -1 };
+
+function mostAudibleDeck() {
+  const on = decks.filter((d) => d.song && !d.audio.paused);
+  return on.sort((a, b) => gainOf(b) - gainOf(a))[0] || null;
+}
+function backgroundVolume(d) {
+  const song = backgroundState.song || (d && d.song); let norm = 1;
+  if (song && S.level && song.lufs != null) {
+    let db = Math.max(-12, Math.min(9, -14 - song.lufs));
+    if (song.peak > 0) db = Math.min(db, -20 * Math.log10(song.peak) - 0.5);
+    norm = Math.pow(10, db / 20);
+  }
+  return clamp((S.master / 100) * (d ? d.vol * d.vol : 1) * norm, 0, 1);
+}
+function setBackgroundSource(song, deckIdx, queue, qi, at = 0, rate = 1) {
+  if (!song) return;
+  const changed = !backgroundState.song || backgroundState.song.id !== song.id;
+  backgroundState = { song, deckIdx, queue: Array.isArray(queue) ? queue.slice() : null, qi };
+  if (changed) {
+    backgroundAudio.pause();
+    if (backgroundUrl) URL.revokeObjectURL(backgroundUrl);
+    backgroundUrl = URL.createObjectURL(song.blob);
+    backgroundAudio.src = backgroundUrl; backgroundAudio.load();
+  }
+  backgroundAudio.playbackRate = rate || 1;
+  const seek = () => { try { backgroundAudio.currentTime = clamp(at || 0, 0, Math.max(0, (backgroundAudio.duration || at || 0) - 0.05)); } catch {} };
+  if (backgroundAudio.readyState >= 1) seek();
+  else backgroundAudio.addEventListener('loadedmetadata', seek, { once: true });
+}
+function prepareBackgroundMirror(d, force = false) {
+  if (backgroundMode || !d || !d.song) return;
+  const live = mostAudibleDeck();
+  if (!force && live && live !== d && gainOf(live) >= gainOf(d)) return;
+  setBackgroundSource(d.song, d.idx, d.queue, d.qi, d.audio.currentTime, d.audio.playbackRate);
+  backgroundAudio.volume = backgroundVolume(d); backgroundAudio.muted = true;
+  backgroundAudio.play().catch(() => {});
+}
+function syncBackgroundMirror(d) {
+  if (backgroundMode || !d || d.audio.paused || !backgroundState.song || backgroundState.deckIdx !== d.idx || backgroundState.song.id !== d.song.id) return;
+  const now = performance.now(); if (now - backgroundSyncAt < 700) return; backgroundSyncAt = now;
+  backgroundAudio.playbackRate = d.audio.playbackRate;
+  backgroundAudio.volume = backgroundVolume(d);
+  if (Math.abs(backgroundAudio.currentTime - d.audio.currentTime) > 0.35) { try { backgroundAudio.currentTime = d.audio.currentTime; } catch {} }
+  if (backgroundAudio.paused) backgroundAudio.play().catch(() => {});
+}
+function waitMetadata(a) {
+  if (a.readyState >= 1) return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = () => { clearTimeout(timer); resolve(); };
+    const timer = setTimeout(done, 2500);
+    a.addEventListener('loadedmetadata', done, { once: true });
+  });
+}
+async function enterBackgroundPlayback() {
+  if (backgroundMode || backgroundBusy) return;
+  const d = mostAudibleDeck(); if (!d) return;
+  backgroundBusy = true;
+  setBackgroundSource(d.song, d.idx, d.queue, d.qi, d.audio.currentTime, d.audio.playbackRate);
+  backgroundAudio.volume = backgroundVolume(d); backgroundAudio.muted = false;
+  try {
+    await backgroundAudio.play();
+    backgroundMode = true;
+    decks.forEach((x) => { if (!x.audio.paused) x.audio.pause(); });
+    setMediaSession(); syncMediaSessionState();
+  } catch {
+    backgroundAudio.muted = true;
+  } finally { backgroundBusy = false; }
+}
+async function leaveBackgroundPlayback() {
+  if (!backgroundMode || backgroundBusy || !backgroundState.song) return;
+  backgroundBusy = true;
+  const st = backgroundState, d = decks[st.deckIdx], at = backgroundAudio.currentTime;
+  const shouldPlay = !backgroundAudio.paused && !backgroundAudio.ended;
+  if (!d.song || d.song.id !== st.song.id) d.load(st.song, st.queue, st.qi, false);
+  await waitMetadata(d.audio);
+  try { d.audio.currentTime = clamp(at, 0, Math.max(0, (d.audio.duration || at) - 0.05)); } catch {}
+  ensureAudio(); if (AC.state !== 'running') { try { await AC.resume(); } catch {} }
+  let restored = !shouldPlay;
+  if (shouldPlay) {
+    try { await d.audio.play(); backgroundAudio.muted = true; restored = true; }
+    catch { toast('Toca Reproducir para devolver el audio al mezclador.', 4200); }
+  } else backgroundAudio.muted = true;
+  if (!restored) { backgroundBusy = false; setMediaSession(); syncMediaSessionState(); return; }
+  backgroundMode = false; backgroundBusy = false;
+  if (!shouldPlay) backgroundAudio.pause();
+  setMediaSession(); syncMediaSessionState(); renderMarks();
+}
+function nextBackgroundSong() {
+  if (!backgroundMode || !backgroundState.song) return false;
+  const other = decks[1 - backgroundState.deckIdx];
+  let song = null, queue = backgroundState.queue, qi = backgroundState.qi, at = 0;
+  if (other.song && other.prepared) {
+    song = other.song; queue = other.queue || queue; qi = other.qi; at = other.cue || 0; other.prepared = false;
+  } else if (queue) {
+    for (let i = qi + 1; i < queue.length; i++) { const s = songs.get(queue[i]); if (s) { song = s; qi = i; break; } }
+  }
+  if (!song) return false;
+  setBackgroundSource(song, other.idx, queue, qi, at, 1);
+  backgroundAudio.volume = backgroundVolume(other); backgroundAudio.muted = false;
+  backgroundAudio.play().then(() => { setMediaSession(); syncMediaSessionState(); }).catch(() => {});
+  return true;
+}
+backgroundAudio.addEventListener('ended', () => {
+  if (backgroundMode && S.automix && nextBackgroundSong()) return;
+  syncMediaSessionState();
+});
+backgroundAudio.addEventListener('play', syncMediaSessionState);
+backgroundAudio.addEventListener('pause', syncMediaSessionState);
+backgroundAudio.addEventListener('timeupdate', () => updateMediaPosition(backgroundAudio, backgroundState.song));
 
 /* ---------------- Ondas ---------------- */
 const WAVE_RATE = 50;   // columnas de onda por segundo de audio
@@ -660,15 +786,41 @@ async function updateWakeLock() {
     else if (!any && wake) { await wake.release(); wake = null; }
   } catch {}
 }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') updateWakeLock(); });
+try { if ('audioSession' in navigator) navigator.audioSession.type = 'playback'; } catch {}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') enterBackgroundPlayback();
+  else { updateWakeLock(); leaveBackgroundPlayback(); }
+});
+let lastMediaPosition = 0;
+function updateMediaPosition(audio, song) {
+  if (!('mediaSession' in navigator) || !navigator.mediaSession.setPositionState || !audio || !song || audio.paused) return;
+  if (backgroundMode ? audio !== backgroundAudio : (!mostAudibleDeck() || audio !== mostAudibleDeck().audio)) return;
+  const now = performance.now(); if (now - lastMediaPosition < 900) return; lastMediaPosition = now;
+  const duration = audio.duration || song.dur, position = audio.currentTime;
+  if (!isFinite(duration) || duration <= 0 || !isFinite(position)) return;
+  try { navigator.mediaSession.setPositionState({ duration, position: clamp(position, 0, Math.max(0, duration - 0.01)), playbackRate: audio.playbackRate || 1 }); } catch {}
+}
+function syncMediaSessionState() {
+  if (!('mediaSession' in navigator)) return;
+  const playing = backgroundMode ? !backgroundAudio.paused : decks.some((d) => d.song && !d.audio.paused);
+  const loaded = backgroundMode ? !!backgroundState.song : decks.some((d) => d.song);
+  try { navigator.mediaSession.playbackState = playing ? 'playing' : loaded ? 'paused' : 'none'; } catch {}
+}
 function setMediaSession() {
   if (!('mediaSession' in navigator)) return;
-  const d = deckLive().song ? deckLive() : decks.find((x) => x.song && !x.audio.paused);
-  if (!d || !d.song) return;
+  const d = backgroundMode ? decks[backgroundState.deckIdx] : (mostAudibleDeck() || (deckLive().song ? deckLive() : decks.find((x) => x.song)));
+  const song = backgroundMode ? backgroundState.song : d && d.song;
+  if (!song) return;
   try {
-    navigator.mediaSession.metadata = new MediaMetadata({ title: d.song.title, artist: d.song.artist || 'CEM DJ', artwork: [{ src: new URL(artUrl(d.song), location.href).href, sizes: '512x512' }] });
-    navigator.mediaSession.setActionHandler('play', () => deckLive().play());
-    navigator.mediaSession.setActionHandler('pause', () => decks.forEach((x) => x.pause()));
+    navigator.mediaSession.metadata = new MediaMetadata({ title: song.title, artist: song.artist || 'CEM DJ', album: 'CEM DJ', artwork: [{ src: new URL(artUrl(song), location.href).href, sizes: '512x512' }] });
+    navigator.mediaSession.setActionHandler('play', () => backgroundMode ? backgroundAudio.play() : (mostAudibleDeck() || deckLive()).play());
+    navigator.mediaSession.setActionHandler('pause', () => backgroundMode ? backgroundAudio.pause() : decks.forEach((x) => x.pause()));
+    navigator.mediaSession.setActionHandler('nexttrack', () => backgroundMode ? nextBackgroundSong() : startAutoNext(mostAudibleDeck() || deckLive(), 0));
+    navigator.mediaSession.setActionHandler('previoustrack', () => { const a = backgroundMode ? backgroundAudio : (mostAudibleDeck() || deckLive()).audio; if (a) a.currentTime = 0; });
+    navigator.mediaSession.setActionHandler('seekto', (e) => { const a = backgroundMode ? backgroundAudio : (mostAudibleDeck() || deckLive()).audio; if (a && e.seekTime != null) a.currentTime = clamp(e.seekTime, 0, a.duration || e.seekTime); });
+    navigator.mediaSession.setActionHandler('seekbackward', (e) => { const a = backgroundMode ? backgroundAudio : (mostAudibleDeck() || deckLive()).audio; if (a) a.currentTime = Math.max(0, a.currentTime - (e.seekOffset || 10)); });
+    navigator.mediaSession.setActionHandler('seekforward', (e) => { const a = backgroundMode ? backgroundAudio : (mostAudibleDeck() || deckLive()).audio; if (a) a.currentTime = Math.min(a.duration || Infinity, a.currentTime + (e.seekOffset || 10)); });
+    syncMediaSessionState();
   } catch {}
 }
 
