@@ -32,7 +32,8 @@ TEMA Y ESPACIO
 En Ajustes se elige Claro u Oscuro. La elección queda guardada y NO sigue
 el modo del teléfono. Se usa la misma paleta de CEM DJ escritorio.
 Cabecera compacta con logo y CEM SALTO, controles en una fila y filas
-compactas para dar prioridad a la lista de canciones.
+compactas para dar prioridad a la lista de canciones. El gesto de arrastrar
+hacia abajo está protegido para que el navegador no recargue ni corte el audio.
 
 PANTALLA BLOQUEADA
 El audio se reproduce directamente mediante un elemento HTMLAudio nativo,
@@ -77,7 +78,7 @@ Servir esta carpeta mediante HTTP en localhost para pruebas, o HTTPS para
 instalar y usar sin conexión en teléfonos. No abrir index.html con file://:
 usa módulos JavaScript y service worker. No hay servidor de música ni cuentas.
 Para publicar, subir los archivos de esta carpeta al mismo sitio y aumentar
-CACHE en sw.js. La caché actual es cem-dj-movil-14.
+CACHE en sw.js. La caché actual es cem-dj-movil-15.
 
 Referencias de plataforma:
 https://developer.chrome.com/blog/media-notifications/

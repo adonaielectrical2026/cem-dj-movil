@@ -214,6 +214,25 @@ document.addEventListener('visibilitychange', () => {
   else { updateProgress(); onPlayState(); }
   // Never pause or recreate the audio element here: locking the phone is not a stop command.
 });
+
+// Prevent the browser's pull-to-refresh gesture from reloading the player and cutting the audio.
+// Normal upward/downward scrolling remains available whenever the active view can scroll.
+let pullStartY = 0, pullStartedAtTop = false;
+function activeScrollTop() {
+  if (sheet.open) return sheet.scrollTop;
+  if (!$('#np').hidden) return $('#np').scrollTop;
+  return window.scrollY || document.documentElement.scrollTop || 0;
+}
+document.addEventListener('touchstart', event => {
+  if (event.touches.length !== 1) { pullStartedAtTop = false; return; }
+  pullStartY = event.touches[0].clientY;
+  pullStartedAtTop = activeScrollTop() <= 0;
+}, { passive: true });
+document.addEventListener('touchmove', event => {
+  if (pullStartedAtTop && event.touches.length === 1 && event.touches[0].clientY > pullStartY + 6) event.preventDefault();
+}, { passive: false });
+document.addEventListener('touchend', () => { pullStartedAtTop = false; }, { passive: true });
+document.addEventListener('touchcancel', () => { pullStartedAtTop = false; }, { passive: true });
 function setPositionState() {
   if (!navigator.mediaSession?.setPositionState || !Number.isFinite(audio.duration) || audio.duration <= 0) return;
   try { navigator.mediaSession.setPositionState({ duration: audio.duration, playbackRate: 1, position: clamp(audio.currentTime, 0, audio.duration) }); } catch {}
