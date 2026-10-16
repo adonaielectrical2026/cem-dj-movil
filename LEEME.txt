@@ -23,6 +23,14 @@ USO
 - Usar el corazón para Favoritos; las listas anteriores se conservan.
 - El menú ⋮ permite agregar a listas, mover canciones dentro de una lista,
   reproducir a continuación y administrar la cola.
+- En Reproduciendo > Cola, mantener presionado ≡ y arrastrar para cambiar
+  el orden de las próximas canciones.
+- Temporizador: detener al terminar la canción o después de 15, 30 o 60 minutos.
+- La canción, posición exacta y cola quedan guardadas para continuar al abrir.
+- Ajustes muestra el espacio disponible y avisa si empieza a quedar poco.
+- Exportar copia guarda listas, Favoritos, tema y ajustes en JSON. No contiene
+  la música: al cambiar de teléfono se agregan primero los mismos archivos y
+  después se importa la copia para volver a relacionarlos.
 - Álbumes usa las etiquetas del archivo; si faltan, aparece Sin álbum.
 - MP3 y M4A son las opciones más compatibles entre Android e iPhone.
   Otros formatos dependen del sistema, navegador y códec de cada archivo.
@@ -78,7 +86,7 @@ Servir esta carpeta mediante HTTP en localhost para pruebas, o HTTPS para
 instalar y usar sin conexión en teléfonos. No abrir index.html con file://:
 usa módulos JavaScript y service worker. No hay servidor de música ni cuentas.
 Para publicar, subir los archivos de esta carpeta al mismo sitio y aumentar
-CACHE en sw.js. La caché actual es cem-dj-movil-15.
+CACHE en sw.js. La caché actual es cem-dj-movil-16.
 
 Referencias de plataforma:
 https://developer.chrome.com/blog/media-notifications/

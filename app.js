@@ -36,6 +36,10 @@ const paths = {
   queue: 'M3 5h18v2H3zm0 5h18v2H3zm0 5h10v2H3zm14-1v7l6-3.5z',
   remove: 'M5 5h14v2H5zm2 4h10v12H7zm3-7h4v2h-4z',
   up: 'm5.4 16.4 6.6-6.6 6.6 6.6L20 15l-8-8-8 8z',
+  clock: 'M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2m0 2a8 8 0 1 1-8 8 8 8 0 0 1 8-8m-1 3h2v4.6l3.6 2.1-1 1.7-4.6-2.7z',
+  download: 'M11 3h2v10l3.5-3.5 1.4 1.4-5.9 5.9-5.9-5.9 1.4-1.4L11 13zm-6 15h14v3H5z',
+  upload: 'M11 21h2V11l3.5 3.5 1.4-1.4L12 7.2l-5.9 5.9 1.4 1.4L11 11zM5 3h14v3H5z',
+  drag: 'M8 5h8v2H8zm0 6h8v2H8zm0 6h8v2H8z',
 };
 const icon = name => `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${paths[name] || paths.songs}"/></svg>`;
 $$('[data-icon]').forEach(el => { el.innerHTML = icon(el.dataset.icon); });
@@ -73,6 +77,8 @@ const settings = Object.assign({ sort: 'title', shuffle: false, repeat: 'off' },
 if (!['title', 'artist', 'recent'].includes(settings.sort)) settings.sort = 'title';
 if (!['off', 'all', 'one'].includes(settings.repeat)) settings.repeat = 'off';
 let currentView = 'songs', openAlbum = null, openList = null, importing = false;
+let sleep = Object.assign({ mode: 'off', deadline: 0 }, store.get('cem.sleep', {}));
+if (!['off', 'track', 'timer'].includes(sleep.mode) || sleep.mode === 'timer' && (!Number.isFinite(+sleep.deadline) || +sleep.deadline <= Date.now())) sleep = { mode: 'off', deadline: 0 };
 const favoriteListId = '__cem_favorites';
 function artUrl(song) {
   if (!song?.cover || !(song.cover instanceof Blob)) return 'logo.jpg';
@@ -167,7 +173,48 @@ const player = {
     toast(next ? 'Se reproducirá a continuación.' : 'Agregada a la cola.');
   },
 };
-audio.addEventListener('ended', () => player.next(true));
+let sleepTimeout = 0;
+function sleepText() {
+  if (sleep.mode === 'track') return 'Al terminar';
+  if (sleep.mode === 'timer') return Math.max(1, Math.ceil((sleep.deadline - Date.now()) / 60000)) + ' min';
+  return 'Temporizador';
+}
+function updateSleepUi() {
+  const label = sleepText();
+  $('#sleepLabel').textContent = label;
+  $('#sleepOpen').classList.toggle('on', sleep.mode !== 'off');
+  $('#sleepSettings').classList.toggle('on', sleep.mode !== 'off');
+  $('#sleepSettings').innerHTML = icon('clock') + (sleep.mode === 'off' ? 'Temporizador' : 'Temporizador · ' + label);
+}
+function scheduleSleep() {
+  clearTimeout(sleepTimeout); sleepTimeout = 0;
+  if (sleep.mode === 'timer') {
+    const remaining = sleep.deadline - Date.now();
+    if (remaining <= 0) { finishSleep(); return; }
+    sleepTimeout = setTimeout(() => finishSleep(), Math.min(remaining, 2147483647));
+  }
+  store.set('cem.sleep', sleep); updateSleepUi();
+}
+function setSleep(mode, minutes = 0) {
+  sleep = mode === 'track' ? { mode: 'track', deadline: 0 } : mode === 'timer' ? { mode: 'timer', deadline: Date.now() + minutes * 60000 } : { mode: 'off', deadline: 0 };
+  scheduleSleep();
+  toast(sleep.mode === 'off' ? 'Temporizador desactivado.' : sleep.mode === 'track' ? 'La música se detendrá al terminar esta canción.' : 'La música se detendrá en ' + minutes + ' minutos.');
+}
+function finishSleep() {
+  if (sleep.mode === 'off') return;
+  clearTimeout(sleepTimeout); sleepTimeout = 0; sleep = { mode: 'off', deadline: 0 }; store.set('cem.sleep', sleep);
+  audio.pause(); updateSleepUi(); saveSession(); toast('Temporizador finalizado. Música en pausa.', 4500);
+}
+async function showSleepMenu() {
+  const choice = await menu('Temporizador', [
+    { label: sleep.mode === 'off' ? 'Desactivado ✓' : 'Desactivar', value: 'off', icon: 'close' },
+    { label: sleep.mode === 'track' ? 'Al terminar la canción ✓' : 'Al terminar la canción', value: 'track', icon: 'songs' },
+    ...[15, 30, 60].map(minutes => ({ label: sleep.mode === 'timer' && Math.abs(sleep.deadline - Date.now() - minutes * 60000) < 60000 ? minutes + ' minutos ✓' : minutes + ' minutos', value: String(minutes), icon: 'clock' })),
+  ], sleep.mode === 'off' ? 'La música se pausará automáticamente.' : 'Activo: ' + sleepText());
+  if (!choice) return;
+  if (choice === 'off' || choice === 'track') setSleep(choice); else setSleep('timer', +choice);
+}
+audio.addEventListener('ended', () => { if (sleep.mode === 'track') finishSleep(); else player.next(true); });
 for (const event of ['play', 'pause', 'playing']) audio.addEventListener(event, onPlayState);
 audio.addEventListener('loadedmetadata', () => {
   if (pendingSeek) { audio.currentTime = Math.min(pendingSeek, Math.max(0, audio.duration - .1)); pendingSeek = 0; }
@@ -178,7 +225,7 @@ audio.addEventListener('loadedmetadata', () => {
   }
   updateProgress(); setPositionState();
 });
-audio.addEventListener('timeupdate', () => { updateProgress(); if (Date.now() - lastSessionSave > 2000) saveSession(); });
+audio.addEventListener('timeupdate', () => { if (sleep.mode === 'timer' && Date.now() >= sleep.deadline) finishSleep(); updateProgress(); if (Date.now() - lastSessionSave > 2000) saveSession(); });
 audio.addEventListener('seeked', setPositionState);
 audio.addEventListener('error', () => {
   const id = player.currentId; if (!id || !audio.error) return;
@@ -191,7 +238,8 @@ audio.addEventListener('error', () => {
 function saveSession() {
   if (!player.currentId) return;
   lastSessionSave = Date.now();
-  store.set('cem.player.session', { id: player.currentId, queue: player.queue, base: player.base, time: pendingSeek || audio.currentTime || 0 });
+  store.set('cem.player.session', { id: player.currentId, queue: player.queue, base: player.base, time: Math.round((pendingSeek || audio.currentTime || 0) * 1000) / 1000, wasPlaying: !audio.paused, savedAt: Date.now() });
+  if (currentView === 'settings') renderResumeInfo();
 }
 function restoreSession() {
   let session = store.get('cem.player.session', null);
@@ -209,6 +257,8 @@ function restoreSession() {
   player.load(player.queue.indexOf(session.id), false, session.time);
 }
 window.addEventListener('pagehide', saveSession);
+window.addEventListener('beforeunload', saveSession);
+window.addEventListener('beforeunload', saveSession);
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') saveSession();
   else { updateProgress(); onPlayState(); }
@@ -288,6 +338,7 @@ function syncModes() {
   const favorite = favorites.has(player.currentId);
   $('#npFavorite').classList.toggle('on', favorite); $('#npFavorite').setAttribute('aria-pressed', String(favorite));
   $('#npFavorite').setAttribute('aria-label', favorite ? 'Quitar de favoritos' : 'Agregar a favoritos');
+  updateSleepUi();
 }
 function markCurrent() { $$('.song-row').forEach(row => { const current = row.dataset.id === player.currentId; row.classList.toggle('is-current', current); $('.song-main', row).setAttribute('aria-current', current ? 'true' : 'false'); }); }
 for (const id of ['miniPlay', 'npPlay']) $('#' + id).onclick = () => player.toggle();
@@ -401,23 +452,69 @@ async function deleteSong(id) {
   render(); syncModes(); saveSession(); toast('Canción eliminada de esta biblioteca.');
 }
 $('#npMore').onclick = () => { if (player.song) songMenu(player.song); };
+function commitQueueOrder(box) {
+  const order = $$('.queue-row', box).map(row => row.dataset.id).filter(id => songs.has(id));
+  if (order.length !== player.queue.length || !order.includes(player.currentId)) return;
+  player.queue = order; player.base = order.slice(); player.index = order.indexOf(player.currentId);
+  player.shuffle = false; settings.shuffle = false; saveSettings(); saveSession(); syncModes();
+}
+function enableQueueDrag(row, handle, box) {
+  let dragging = false;
+  const move = event => {
+    if (!dragging) return;
+    event.preventDefault();
+    const target = document.elementFromPoint(event.clientX, event.clientY)?.closest('.queue-row');
+    if (!target || target === row || target.parentElement !== box) return;
+    const rect = target.getBoundingClientRect();
+    box.insertBefore(row, event.clientY > rect.top + rect.height / 2 ? target.nextSibling : target);
+  };
+  const end = event => {
+    if (!dragging) return;
+    dragging = false; row.classList.remove('queue-dragging');
+    try { handle.releasePointerCapture(event.pointerId); } catch {}
+    commitQueueOrder(box);
+  };
+  handle.addEventListener('pointerdown', event => {
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    dragging = true; row.classList.add('queue-dragging'); handle.setPointerCapture(event.pointerId); event.preventDefault();
+  });
+  handle.addEventListener('pointermove', move); handle.addEventListener('pointerup', end); handle.addEventListener('pointercancel', end);
+  handle.addEventListener('keydown', event => {
+    if (!['ArrowUp', 'ArrowDown'].includes(event.key)) return;
+    event.preventDefault();
+    const target = event.key === 'ArrowUp' ? row.previousElementSibling : row.nextElementSibling;
+    if (!target) return;
+    if (event.key === 'ArrowUp') box.insertBefore(row, target); else box.insertBefore(target, row);
+    commitQueueOrder(box); handle.focus();
+  });
+  row.draggable = true;
+  row.addEventListener('dragstart', event => { row.classList.add('queue-dragging'); event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', row.dataset.id); });
+  row.addEventListener('dragover', event => {
+    event.preventDefault(); const source = $('.queue-row.queue-dragging', box); if (!source || source === row) return;
+    const rect = row.getBoundingClientRect(); box.insertBefore(source, event.clientY > rect.top + rect.height / 2 ? row.nextSibling : row);
+  });
+  row.addEventListener('dragend', () => { row.classList.remove('queue-dragging'); commitQueueOrder(box); });
+}
 async function showQueue() {
   if (!player.queue.length) { toast('La cola está vacía.'); return; }
   await openSheet('Cola de reproducción · ' + player.queue.length, body => {
+    paragraph(body, 'Mantén presionado ≡ y arrastra para cambiar el orden.', 'queue-help muted');
     const box = document.createElement('div'); box.className = 'sheet-list'; body.appendChild(box);
     player.queue.forEach(id => {
       const song = songs.get(id); if (!song) return;
-      const row = document.createElement('div'); row.className = 'queue-row' + (id === player.currentId ? ' is-current' : ''); row.appendChild(image(song));
+      const row = document.createElement('div'); row.className = 'queue-row' + (id === player.currentId ? ' is-current' : ''); row.dataset.id = id;
+      const drag = iconButton('drag', 'Arrastrar ' + song.title, () => {}); drag.classList.add('queue-drag'); row.append(drag, image(song));
       const b = document.createElement('button'); b.textContent = song.title; b.onclick = () => { finishSheet(); player.load(player.queue.indexOf(id)); }; row.appendChild(b);
       if (id !== player.currentId) row.appendChild(iconButton('close', 'Quitar de la cola: ' + song.title, () => {
         player.queue = player.queue.filter(i => i !== id); player.base = player.base.filter(i => i !== id); player.index = player.queue.indexOf(player.currentId);
         row.remove(); $('#sheetTitle').textContent = 'Cola de reproducción · ' + player.queue.length; saveSession(); syncModes();
       }));
-      box.appendChild(row);
+      box.appendChild(row); enableQueueDrag(row, drag, box);
     });
   });
 }
 $('#queueOpen').onclick = showQueue;
+$('#sleepOpen').onclick = $('#sleepSettings').onclick = showSleepMenu;
 
 function sortedSongs() {
   return [...songs.values()].sort((a, b) => settings.sort === 'recent' ? (b.addedAt || 0) - (a.addedAt || 0) || b.id.localeCompare(a.id) : String(settings.sort === 'artist' ? a.artist || '' : a.title).localeCompare(String(settings.sort === 'artist' ? b.artist || '' : b.title), 'es', { numeric: true }) || a.title.localeCompare(b.title, 'es'));
@@ -551,10 +648,92 @@ async function scanMetadata() {
     }
   } finally { scanning = false; render(); if (player.song) onSongChange(); }
 }
-function renderStorage() {
-  const bytes = [...songs.values()].reduce((total, s) => total + (s.size || s.blob?.size || 0), 0);
-  $('#storageInfo').textContent = songs.size + ' canciones · ' + (bytes / 1048576).toFixed(1) + ' MB · ' + lists.length + ' listas';
+const humanBytes = bytes => {
+  const value = Math.max(0, Number(bytes) || 0);
+  if (value >= 1073741824) return (value / 1073741824).toFixed(value >= 10737418240 ? 0 : 1) + ' GB';
+  return (value / 1048576).toFixed(value >= 104857600 ? 0 : 1) + ' MB';
+};
+function renderResumeInfo() {
+  const session = store.get('cem.player.session', null), song = player.song || songs.get(session?.id), time = player.song ? pendingSeek || audio.currentTime : +session?.time || 0;
+  $('#resumeInfo').textContent = song ? 'Continuar: «' + song.title + '» desde ' + fmt(time) + '. La posición y la cola quedan guardadas.' : 'Todavía no hay una reproducción para continuar.';
 }
+async function renderStorage() {
+  const bytes = [...songs.values()].reduce((total, s) => total + (s.size || s.blob?.size || 0), 0);
+  $('#storageInfo').textContent = songs.size + ' canciones · ' + humanBytes(bytes) + ' de música · ' + lists.length + ' listas';
+  renderResumeInfo();
+  let estimate = null, persistent = false;
+  try { estimate = await navigator.storage?.estimate?.(); persistent = !!(await navigator.storage?.persisted?.()); } catch {}
+  const usage = +estimate?.usage || bytes, quota = +estimate?.quota || 0, percent = quota ? clamp(usage / quota * 100, 0, 100) : 0, free = Math.max(0, quota - usage);
+  $('#storageBar').style.width = percent + '%'; $('.storage-meter').setAttribute('aria-valuenow', String(Math.round(percent)));
+  $('#storageDetail').textContent = quota ? humanBytes(free) + ' disponibles para este navegador · ' + Math.round(percent) + '% utilizado' : 'El teléfono no informó cuánto espacio queda disponible.';
+  const low = quota && (percent >= 85 || free < 250 * 1048576), warning = $('#storageWarning'); warning.hidden = !low;
+  warning.textContent = low ? 'Queda poco espacio. Conserva una copia de los archivos originales y elimina música que ya no uses.' : '';
+  $('#storageStatus').textContent = persistent ? 'Almacenamiento persistente activo. Los archivos no se suben a internet.' : 'Los archivos se guardan en este navegador. No se suben a internet ni sustituyen una copia de seguridad.';
+}
+
+function trackRef(song) { return { id: song.id, name: song.name || '', size: song.size || song.blob?.size || 0, title: song.title || '', artist: song.artist || '', album: song.album || '' }; }
+function buildBackup() {
+  return {
+    format: 'cem-salto-backup', version: 1, createdAt: new Date().toISOString(),
+    theme: document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light',
+    settings: { sort: settings.sort, shuffle: player.shuffle, repeat: player.repeat },
+    lists: lists.map(list => ({ name: list.name, tracks: list.ids.map(id => songs.get(id)).filter(Boolean).map(trackRef) })),
+    favorites: [...favorites].map(id => songs.get(id)).filter(Boolean).map(trackRef),
+  };
+}
+async function exportBackup() {
+  const contents = JSON.stringify(buildBackup(), null, 2), name = 'CEM-SALTO-copia-' + new Date().toISOString().slice(0, 10) + '.json';
+  const file = new File([contents], name, { type: 'application/json' });
+  try {
+    if (navigator.share && navigator.canShare?.({ files: [file] })) { await navigator.share({ title: 'Copia de CEM SALTO', text: 'Listas y ajustes de CEM SALTO', files: [file] }); toast('Copia compartida. Guárdala en un lugar seguro.'); return; }
+    const url = URL.createObjectURL(file), link = document.createElement('a'); link.href = url; link.download = name; document.body.appendChild(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000); toast('Copia exportada: ' + name);
+  } catch (error) { if (error?.name !== 'AbortError') toast('No se pudo exportar la copia.'); }
+}
+function songMatcher() {
+  const byId = new Map(), byFile = new Map(), byTitle = new Map();
+  for (const song of songs.values()) {
+    byId.set(song.id, song.id); byFile.set(norm(song.name) + '|' + (+song.size || 0), song.id);
+    const key = norm(song.title) + '|' + norm(song.artist); if (!byTitle.has(key)) byTitle.set(key, song.id);
+  }
+  return ref => byId.get(String(ref?.id || '')) || byFile.get(norm(ref?.name) + '|' + (+ref?.size || 0)) || byTitle.get(norm(ref?.title) + '|' + norm(ref?.artist)) || null;
+}
+function validateBackup(data) {
+  if (!data || data.format !== 'cem-salto-backup' || +data.version !== 1 || !Array.isArray(data.lists) || !Array.isArray(data.favorites)) throw new Error('Formato de copia no reconocido');
+  return data;
+}
+function restoreBackup(data, mode = 'merge') {
+  validateBackup(data); const match = songMatcher(); let matched = 0, missing = 0;
+  const idsFor = refs => [...new Set((Array.isArray(refs) ? refs : []).slice(0, 5000).map(ref => { const id = match(ref); if (id) matched++; else missing++; return id; }).filter(Boolean))];
+  const restored = data.lists.slice(0, 200).filter(item => item && typeof item.name === 'string').map(item => ({ id: uid(), name: item.name.trim().slice(0, 60) || 'Lista restaurada', ids: idsFor(item.tracks) }));
+  if (mode === 'replace') lists = restored;
+  else for (const incoming of restored) {
+    const existing = lists.find(list => norm(list.name) === norm(incoming.name));
+    if (existing) existing.ids = [...new Set([...existing.ids, ...incoming.ids])]; else lists.push(incoming);
+  }
+  const restoredFavorites = idsFor(data.favorites);
+  if (mode === 'replace') favorites.clear(); restoredFavorites.forEach(id => favorites.add(id));
+  if (data.settings && ['title', 'artist', 'recent'].includes(data.settings.sort)) settings.sort = data.settings.sort;
+  if (data.settings && ['off', 'all', 'one'].includes(data.settings.repeat)) player.setRepeat(data.settings.repeat);
+  if (data.settings && typeof data.settings.shuffle === 'boolean') player.setShuffle(data.settings.shuffle);
+  if (data.theme === 'light' || data.theme === 'dark') applyTheme(data.theme);
+  saveSettings(); saveLists(); store.set('cem.favorites', [...favorites]); $('#sortSelect').value = settings.sort; render();
+  return { matched, missing, lists: restored.length };
+}
+async function importBackupFile(file) {
+  if (!file || file.size > 2 * 1048576) { toast('La copia no es válida o es demasiado grande.'); return; }
+  let data;
+  try {
+    const contents = file.text ? await file.text() : await new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = () => reject(reader.error); reader.readAsText(file); });
+    data = validateBackup(JSON.parse(contents));
+  } catch { toast('No se pudo leer esta copia de CEM SALTO.'); return; }
+  const mode = await menu('Importar copia', [{ label: 'Combinar con mis listas', value: 'merge', icon: 'plus' }, { label: 'Reemplazar listas y ajustes', value: 'replace', icon: 'upload' }], 'Las canciones no se borrarán. Agrega primero los mismos archivos para que la copia pueda encontrarlos.');
+  if (!mode) return;
+  const result = restoreBackup(data, mode), message = result.lists + ' lista(s) restaurada(s) · ' + result.matched + ' coincidencias' + (result.missing ? ' · ' + result.missing + ' canciones no encontradas' : '');
+  $('#backupStatus').textContent = message; toast(message, 6000);
+}
+$('#exportBackup').onclick = exportBackup;
+$('#importBackup').onclick = () => $('#backupIn').click();
+$('#backupIn').onchange = event => { const file = event.target.files[0]; event.target.value = ''; importBackupFile(file); };
 
 // Explicit choice only. Never read prefers-color-scheme or follow the device theme.
 function applyTheme(theme) {
@@ -597,8 +776,8 @@ async function registerOffline() {
   try {
     for (const record of await db.all()) { if (record?.id && record.blob instanceof Blob) songs.set(record.id, { ...record, title: record.title || record.name || 'Sin título', artist: record.artist || '' }); }
   } catch { toast('No se pudo abrir la biblioteca. No borres los datos del navegador; vuelve a abrir la app.', 7000); }
-  render(); restoreSession(); registerOffline();
-  if (navigator.storage?.persisted) { try { if (await navigator.storage.persisted()) $('#storageStatus').textContent = 'Almacenamiento persistente activo. Conserva también una copia de tus archivos originales.'; } catch {} }
-  if (new URLSearchParams(location.search).get('qa') === '1') globalThis.CEM_TEST = { songs, player, db, render, showView, scanMetadata };
+  render(); restoreSession(); scheduleSleep(); registerOffline();
+  if (new URLSearchParams(location.search).get('qa') === '1') globalThis.CEM_TEST = { songs, player, db, render, showView, scanMetadata, buildBackup, restoreBackup, setSleep, getSleep: () => ({ ...sleep }), commitQueueOrder };
   scanMetadata();
 })();
+setInterval(() => { if (sleep.mode === 'timer') { if (Date.now() >= sleep.deadline) finishSleep(); else updateSleepUi(); } }, 30000);
