@@ -1,90 +1,94 @@
 <!doctype html>
 <html lang="es" data-theme="light">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#ffffff">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="CEM DJ">
-<title>CEM DJ</title>
-<link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icon-192.png">
-<link rel="apple-touch-icon" href="icon-192.png">
-<link rel="stylesheet" href="styles.css">
-<script>
-  (function () {
-    var t = 'light';
-    try { t = localStorage.getItem('cem.theme') || 'light'; } catch (e) {}
-    document.documentElement.dataset.theme = t === 'dark' ? 'dark' : 'light';
-  })();
-</script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#fffdf8">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="CEM SALTO">
+  <title>CEM SALTO · Música</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon-192.png">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="stylesheet" href="styles.css">
+  <script>
+    try { document.documentElement.dataset.theme = localStorage.getItem('cem.theme') === 'dark' ? 'dark' : 'light'; } catch {}
+  </script>
 </head>
 <body>
-<header class="top">
-  <img src="logo.jpg" alt="">
-  <div class="brand">CENTRO EVANGÉLICO MUNDIAL - SALTO</div>
-  <button class="ibtn" id="themeBtn" aria-label="Cambiar a modo oscuro"></button>
-</header>
+  <header class="app-header">
+    <div class="brand"><img src="logo.jpg" alt="Logo CEM"><div class="brand-copy"><strong>CEM SALTO</strong></div></div>
+    <button class="icon-btn" id="addBtn" data-icon="plus" aria-label="Agregar canciones" title="Agregar canciones"></button>
+  </header>
 
-<main class="console">
-  <!-- Onda: adelante el deck que suena, atrás (tenue) el otro -->
-  <section class="panel waves" aria-label="Onda de los decks">
-    <canvas id="waveCv"></canvas>
-    <span class="lane-tag" id="tagFront">A</span>
-    <span class="lane-tag back" id="tagBack">B</span>
+  <main id="main">
+    <section class="view" id="v-songs" aria-labelledby="songsHeading">
+      <div class="page-heading"><h1 id="songsHeading">Tu música</h1><p id="songCount">Cargando biblioteca…</p></div>
+      <label class="search-wrap"><span data-icon="search" aria-hidden="true"></span><input type="search" id="search" placeholder="Buscar canción, artista o álbum" aria-label="Buscar canción, artista o álbum" autocomplete="off"></label>
+      <div class="library-tools">
+        <button class="primary-btn" id="playAll"><span data-icon="play"></span>Reproducir</button>
+        <button class="secondary-btn" id="shuffleAll"><span data-icon="shuffle"></span>Aleatorio</button>
+        <select id="sortSelect" aria-label="Ordenar canciones"><option value="title">A–Z</option><option value="artist">Artista</option><option value="recent">Nuevas</option></select>
+      </div>
+      <div id="songList" class="song-list"></div>
+      <p class="muted" id="libNote"></p>
+    </section>
+
+    <section class="view" id="v-albums" aria-labelledby="albumsHeading" hidden>
+      <div id="albumsHome"><div class="page-heading"><h1 id="albumsHeading">Álbumes</h1><p>Las carátulas de tu biblioteca</p></div><div class="grid" id="albumGrid"></div></div>
+      <div id="albumDetail" hidden>
+        <div class="detail-heading"><button class="icon-btn" id="albumBack" data-icon="back" aria-label="Volver a álbumes"></button><div><h1 id="albumName"></h1><p id="albumInfo"></p></div></div>
+        <div class="detail-tools"><button class="primary-btn" id="albumPlay"><span data-icon="play"></span>Reproducir</button><button class="secondary-btn" id="albumShuffle"><span data-icon="shuffle"></span>Aleatorio</button></div>
+        <div class="song-list" id="albumSongs"></div>
+      </div>
+    </section>
+
+    <section class="view" id="v-lists" aria-labelledby="listsHeading" hidden>
+      <div id="listsHome"><div class="page-heading"><h1 id="listsHeading">Tus listas</h1><p>La música para cada momento</p></div><button class="secondary-btn" id="newList"><span data-icon="plus"></span>Nueva lista</button><div class="list-cards" id="listCards"></div></div>
+      <div id="listDetail" hidden>
+        <div class="detail-heading"><button class="icon-btn" id="listBack" data-icon="back" aria-label="Volver a listas"></button><div><h1 id="listName"></h1><p id="listInfo"></p></div><button class="icon-btn" id="listMore" data-icon="more" aria-label="Opciones de la lista"></button></div>
+        <div class="detail-tools"><button class="primary-btn" id="listPlay"><span data-icon="play"></span>Reproducir</button><button class="secondary-btn" id="listShuffle"><span data-icon="shuffle"></span>Aleatorio</button></div>
+        <div class="song-list" id="listSongs"></div>
+      </div>
+    </section>
+
+    <section class="view" id="v-settings" aria-labelledby="settingsHeading" hidden>
+      <div class="page-heading"><h1 id="settingsHeading">Ajustes</h1><p>A tu manera, con la identidad del CEM</p></div>
+      <div class="settings-card"><h2>Apariencia</h2><label class="setting-row"><span>Tema</span><select id="themeSelect"><option value="light">Claro</option><option value="dark">Oscuro</option></select></label><p class="muted">Los mismos tonos dorados, claros y oscuros de CEM DJ para escritorio.</p></div>
+      <div class="settings-card"><h2>Reproducción</h2><p>Las canciones se reproducen una tras otra. Usa los controles del teléfono para el volumen.</p><p class="muted">Para escuchar con la pantalla bloqueada, mantén la app abierta en segundo plano. No cierres la ventana ni fuerces su detención. El avance en segundo plano depende de las restricciones de cada sistema.</p><button class="secondary-btn" id="backgroundHelp">Pantalla bloqueada</button></div>
+      <div class="settings-card"><h2>Biblioteca en este equipo</h2><p class="storage-info" id="storageInfo"></p><button class="secondary-btn" id="settingsAdd"><span data-icon="plus"></span>Agregar canciones</button><p class="muted" id="storageStatus">Los archivos se guardan en este navegador. No se suben a internet.</p></div>
+      <div class="settings-card"><h2>Instalar y actualizar</h2><button class="primary-btn" id="installBtn" hidden>Instalar en el teléfono</button><p class="muted" id="installHelp">En Chrome: menú ⋮ → Agregar a pantalla principal o Instalar aplicación.</p><button class="secondary-btn" id="updateBtn">Buscar actualización</button><p class="muted">CEM SALTO · Reproductor móvil 2.0<br>La aplicación de escritorio no cambia.</p></div>
+    </section>
+  </main>
+
+  <aside class="mini" id="mini" aria-label="Reproductor" hidden>
+    <div class="mini-progress"><span id="miniProgress"></span></div>
+    <div class="mini-body"><button class="mini-main" id="miniMain" aria-label="Abrir Reproduciendo"><img id="miniArt" src="logo.jpg" alt=""><span><strong id="miniTitle"></strong><small id="miniArtist"></small></span></button><button class="icon-btn" id="miniPlay" data-icon="play" aria-label="Reproducir"></button><button class="icon-btn" id="miniNext" data-icon="next" aria-label="Siguiente canción"></button></div>
+  </aside>
+
+  <nav class="bottom-tabs" aria-label="Secciones">
+    <button data-view="songs" class="active" aria-current="page"><span data-icon="songs"></span><span>Canciones</span></button>
+    <button data-view="albums"><span data-icon="albums"></span><span>Álbumes</span></button>
+    <button data-view="lists"><span data-icon="lists"></span><span>Listas</span></button>
+    <button data-view="settings"><span data-icon="settings"></span><span>Ajustes</span></button>
+  </nav>
+
+  <section class="now-playing" id="np" aria-label="Reproduciendo" hidden>
+    <div class="np-header"><button class="icon-btn" id="npClose" data-icon="down" aria-label="Cerrar Reproduciendo"></button><span>REPRODUCIENDO</span><button class="icon-btn" id="npMore" data-icon="more" aria-label="Opciones de la canción"></button></div>
+    <div class="np-body">
+      <div class="art-stage"><img id="npArt" src="logo.jpg" alt="Carátula de la canción"></div>
+      <div class="np-title-row"><div><h1 id="npTitle"></h1><p id="npArtist"></p></div><button class="icon-btn" id="npFavorite" data-icon="heart" aria-label="Agregar a favoritos" aria-pressed="false"></button></div>
+      <div class="seek-wrap"><input type="range" id="seek" min="0" max="1000" value="0" aria-label="Posición de reproducción"><div class="time-row"><small id="currentTime">0:00</small><small id="totalTime">0:00</small></div></div>
+      <div class="playback-controls"><button class="icon-btn" id="npShuffle" data-icon="shuffle" aria-label="Activar aleatorio" aria-pressed="false"></button><button class="icon-btn" id="npPrev" data-icon="previous" aria-label="Canción anterior"></button><button class="large-play" id="npPlay" data-icon="play" aria-label="Reproducir"></button><button class="icon-btn" id="npNext" data-icon="next" aria-label="Siguiente canción"></button><button class="icon-btn" id="npRepeat" data-icon="repeat" aria-label="Repetir: desactivado"></button></div>
+      <div class="np-footer"><button class="queue-open secondary-btn" id="queueOpen"><span data-icon="queue"></span>Cola de reproducción <span class="badge" id="queueCount"></span></button></div>
+    </div>
   </section>
 
-  <section class="panel deck" id="deckA" aria-label="Deck A"></section>
-  <section class="panel deck" id="deckB" aria-label="Deck B"></section>
-
-  <!-- Mezclador (compacto) -->
-  <section class="panel mixer" aria-label="Mezclador">
-    <div class="mx-vol" data-d="0">
-      <label class="sl"><small>Vol A</small><input type="range" min="0" max="100" value="100" data-d="0" data-vol aria-label="Volumen deck A"></label>
-      <div class="vu" id="vu0"><i></i></div>
-    </div>
-    <button class="pill on" id="mixBtn">Mezclar A → B</button>
-    <div class="mx-vol rev" data-d="1">
-      <label class="sl"><small>Vol B</small><input type="range" min="0" max="100" value="100" data-d="1" data-vol aria-label="Volumen deck B"></label>
-      <div class="vu" id="vu1"><i></i></div>
-    </div>
-
-    <button class="pill sm voz" data-d="0">Sin voz</button>
-    <label class="auto"><span>Automix</span><input type="checkbox" class="sw" id="autoChk"></label>
-    <button class="pill sm voz" data-d="1">Sin voz</button>
-
-    <div class="xfrow">
-      <b>A</b>
-      <input type="range" id="xfade" min="0" max="1000" value="0" aria-label="Crossfader">
-      <b>B</b>
-    </div>
-
-    <div class="mx-foot">
-      <select id="mixSecs" aria-label="Duración de la mezcla">
-        <option value="4">Mezcla 4 s</option><option value="8">Mezcla 8 s</option><option value="12">Mezcla 12 s</option><option value="16">Mezcla 16 s</option>
-      </select>
-      <label class="sl gen"><small>General</small><input type="range" id="masterR" min="0" max="100" value="90" aria-label="Volumen general"></label>
-    </div>
-  </section>
-
-  <!-- Biblioteca y listas -->
-  <section class="panel lib" aria-label="Biblioteca">
-    <div class="lib-head"><h2 id="libTitle">Biblioteca</h2><button class="pill" id="addBtn2"></button></div>
-    <div class="chips" id="chips"></div>
-    <input type="search" class="search" id="search" placeholder="Buscar canción o artista" autocomplete="off">
-    <div id="rows"></div>
-    <div class="note" id="libNote"></div>
-  </section>
-</main>
-
-<input type="file" id="fileIn" accept="audio/*,.mp3,.m4a,.aac,.wav,.flac,.ogg,.opus" multiple hidden>
-<dialog id="sheet"><h3 id="sheetTitle"></h3><p id="sheetText" hidden></p><input type="text" id="sheetInput" hidden><div class="col" id="sheetBtns"></div></dialog>
-<div class="toast" id="toast"></div>
-<div class="rotate" role="alert"><img src="logo.jpg" alt=""><b>Gira el celular a vertical</b><small>CEM DJ se usa con el celular parado. La música sigue sonando.</small></div>
-
-<script src="bpm.js"></script>
-<script src="lufs.js"></script>
-<script src="app.js"></script>
+  <input type="file" id="fileIn" accept="audio/*,.mp3,.m4a,.aac,.wav,.flac,.ogg,.opus" multiple hidden>
+  <dialog id="sheet" aria-labelledby="sheetTitle"><div class="sheet-header"><h2 id="sheetTitle"></h2><button class="icon-btn" id="sheetClose" data-icon="close" aria-label="Cerrar"></button></div><div id="sheetBody"></div><div id="sheetActions"></div></dialog>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <audio id="audio" preload="metadata" playsinline></audio>
+  <script type="module" src="app.js"></script>
 </body>
 </html>

@@ -1,0 +1,85 @@
+CEM SALTO · REPRODUCTOR MÓVIL 2.0
+Centro Evangélico Mundial - Salto
+
+Una biblioteca de música para Android, iPhone y iPad, sin decks de DJ.
+La aplicación de escritorio no cambia.
+
+ENLACE
+https://adonaielectrical2026.github.io/cem-dj-movil/
+
+INSTALAR
+Android: abrir el enlace con Chrome. Menú ⋮ > Instalar aplicación o
+Agregar a pantalla principal. También puede aparecer el botón Instalar
+en Ajustes de CEM SALTO.
+iPhone/iPad: abrir el enlace con Safari. Compartir > Añadir a pantalla
+de inicio. El ZIP contiene el proyecto web, no es un APK ni un IPA.
+
+USO
+- Tocar + para elegir archivos del teléfono. No se suben a internet.
+- Tocar una canción para reproducirla y seguir con las demás de esa vista.
+- Reproducir: orden normal. Aleatorio: cambia el orden de la cola.
+- Tocar el reproductor pequeño de abajo para abrir la carátula y controles.
+- Repetir alterna entre apagado, toda la cola y una canción.
+- Usar el corazón para Favoritos; las listas anteriores se conservan.
+- El menú ⋮ permite agregar a listas, mover canciones dentro de una lista,
+  reproducir a continuación y administrar la cola.
+- Álbumes usa las etiquetas del archivo; si faltan, aparece Sin álbum.
+- MP3 y M4A son las opciones más compatibles entre Android e iPhone.
+  Otros formatos dependen del sistema, navegador y códec de cada archivo.
+- El volumen se controla con los botones del teléfono.
+
+TEMA Y ESPACIO
+En Ajustes se elige Claro u Oscuro. La elección queda guardada y NO sigue
+el modo del teléfono. Se usa la misma paleta de CEM DJ escritorio.
+Cabecera compacta con logo y CEM SALTO, controles en una fila y filas
+compactas para dar prioridad a la lista de canciones.
+
+PANTALLA BLOQUEADA
+El audio se reproduce directamente mediante un elemento HTMLAudio nativo,
+sin WebAudio, sin pausar en visibilitychange y sin mantener encendida la
+pantalla. Incluye Media Session y, cuando existe, Audio Session playback.
+La cola avanza mediante el evento ended del elemento, no con temporizadores.
+
+PRUEBA NECESARIA EN CADA TELÉFONO:
+1. Agregar dos canciones cortas y tocar Reproducir.
+2. Bloquear la pantalla antes de que termine la primera.
+3. Comprobar que sigue sonando y que inicia la segunda sin desbloquear.
+4. Probar pausa/siguiente desde los controles de bloqueo, si aparecen.
+5. Repetir la prueba abriendo otra app y después sin conexión.
+
+Las pruebas de navegador/escritorio no validan un bloqueo real de Android
+o iOS. El ahorro de batería de Android y las restricciones/versiones de
+iOS pueden detener o suspender una app web, especialmente al pasar de
+canción. No se garantiza continuidad en todos los dispositivos sin esta
+prueba. No cerrar la ventana ni forzar la detención mientras se escucha.
+Si Android corta el audio, comprobar que el navegador/app no esté restringido
+en segundo plano por ahorro de batería. Una llamada u otra aplicación de
+audio puede interrumpir la reproducción de forma normal.
+
+DATOS Y ACTUALIZACIONES
+Se mantienen IndexedDB cem-dj-movil (versión 1, songs), cem.lists y cem.theme.
+No se eliminan archivos originales ni se recalcula BPM/LUFS. Actualizar
+desde el MISMO enlace conserva la biblioteca del mismo navegador/perfil.
+Safari, Chrome y una app instalada pueden tener almacenamientos distintos:
+en un contexto nuevo podría ser necesario importar de nuevo la música.
+
+No usar modo privado. No borrar los datos del sitio para actualizar.
+Conservar copia de los archivos originales: el almacenamiento del navegador
+no sustituye una copia de seguridad y el sistema puede liberar espacio.
+
+Abrir el enlace con internet una vez permite guardar la interfaz sin conexión.
+Después de una actualización, pausar la música y volver a abrir la app o usar
+Ajustes > Buscar actualización / Aplicar actualización. Nunca se recarga
+automáticamente mientras suena música.
+
+DESARROLLO
+Servir esta carpeta mediante HTTP en localhost para pruebas, o HTTPS para
+instalar y usar sin conexión en teléfonos. No abrir index.html con file://:
+usa módulos JavaScript y service worker. No hay servidor de música ni cuentas.
+Para publicar, subir los archivos de esta carpeta al mismo sitio y aumentar
+CACHE en sw.js. La caché actual es cem-dj-movil-14.
+
+Referencias de plataforma:
+https://developer.chrome.com/blog/media-notifications/
+https://bugs.webkit.org/show_bug.cgi?id=237322
+https://bugs.webkit.org/show_bug.cgi?id=173332
