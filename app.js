@@ -97,6 +97,8 @@ const saveSettings = () => store.set('cem.player', settings);
 try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
 const audio = $('#audio');
 audio.setAttribute('webkit-playsinline', '');
+const androidMedia = typeof window.CEMAndroid?.syncMedia === 'function' ? window.CEMAndroid : null;
+const browserMedia = androidMedia ? null : navigator.mediaSession;
 let audioUrl = null, playRequest = 0, pendingSeek = 0, lastSessionSave = 0;
 const failedIds = new Set();
 function shuffled(ids) {
@@ -283,31 +285,80 @@ document.addEventListener('touchmove', event => {
 }, { passive: false });
 document.addEventListener('touchend', () => { pullStartedAtTop = false; }, { passive: true });
 document.addEventListener('touchcancel', () => { pullStartedAtTop = false; }, { passive: true });
+function availableSkipIndex(step) {
+  if (!player.song || player.queue.length < 2) return -1;
+  const index = player.index + step;
+  if (index >= 0 && index < player.queue.length) return index;
+  if (player.repeat === 'all') return (index + player.queue.length) % player.queue.length;
+  return -1;
+}
+function skipFromSystem(step) {
+  const index = availableSkipIndex(step);
+  if (index !== -1) player.load(index, !audio.paused && !audio.ended);
+}
+function syncNativeMediaPlayback() {
+  if (!androidMedia) return;
+  const song = player.song;
+  const duration = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : 0;
+  try {
+    androidMedia.syncMedia(JSON.stringify({
+      active: !!song, playing: !!song && !audio.paused && !audio.ended,
+      title: song?.title || '', artist: song?.artist || 'CEM SALTO', album: song?.album || '',
+      previous: availableSkipIndex(-1) !== -1, next: availableSkipIndex(1) !== -1,
+      duration: Math.round(duration * 1000),
+      position: Math.round(clamp(audio.currentTime || 0, 0, duration) * 1000)
+    }));
+  } catch {}
+}
 function setPositionState() {
-  if (!navigator.mediaSession?.setPositionState || !Number.isFinite(audio.duration) || audio.duration <= 0) return;
-  try { navigator.mediaSession.setPositionState({ duration: audio.duration, playbackRate: 1, position: clamp(audio.currentTime, 0, audio.duration) }); } catch {}
+  syncNativeMediaPlayback();
+  if (!browserMedia?.setPositionState) return;
+  try {
+    if (!Number.isFinite(audio.duration) || audio.duration <= 0) browserMedia.setPositionState();
+    else browserMedia.setPositionState({ duration: audio.duration, playbackRate: 1, position: clamp(audio.currentTime, 0, audio.duration) });
+  } catch {}
 }
 function setMediaSession() {
-  if (!navigator.mediaSession || !player.song) return;
   const song = player.song;
-  if (window.MediaMetadata) {
-    try { navigator.mediaSession.metadata = new MediaMetadata({ title: song.title, artist: song.artist || 'Centro Evangélico Mundial · Salto', album: song.album || 'CEM Música', artwork: [{ src: new URL(artUrl(song), location.href).href }] }); } catch {}
+  if (browserMedia && window.MediaMetadata) {
+    try { browserMedia.metadata = song ? new MediaMetadata({ title: song.title, artist: song.artist || 'Centro Evangélico Mundial · Salto', album: song.album || 'CEM Música', artwork: [{ src: new URL(artUrl(song), location.href).href }] }) : null; } catch {}
   }
   setPositionState();
 }
-if (navigator.mediaSession) {
-  const handlers = { play: () => player.play(), pause: () => audio.pause(), stop: () => { audio.pause(); player.seek(0); }, previoustrack: () => player.previous(), nexttrack: () => player.next(), seekto: event => player.seek(event.seekTime), seekbackward: event => player.seek(audio.currentTime - (event.seekOffset || 10)), seekforward: event => player.seek(audio.currentTime + (event.seekOffset || 10)) };
-  for (const [action, handler] of Object.entries(handlers)) { try { navigator.mediaSession.setActionHandler(action, handler); } catch {} }
+const systemMediaCommands = {
+  play: () => { if (player.song) player.play(); },
+  pause: () => audio.pause(),
+  stop: () => { audio.pause(); player.seek(0); },
+  previoustrack: () => skipFromSystem(-1),
+  nexttrack: () => skipFromSystem(1),
+  seekto: ({ seekTime }) => { if (Number.isFinite(seekTime)) player.seek(seekTime); }
+};
+function setBrowserMediaAction(action, handler) {
+  if (!browserMedia) return;
+  try { browserMedia.setActionHandler(action, handler); } catch {}
 }
+for (const action of ['play', 'pause', 'stop', 'seekto']) setBrowserMediaAction(action, systemMediaCommands[action]);
+function syncSystemSkipActions() {
+  setBrowserMediaAction('previoustrack', availableSkipIndex(-1) === -1 ? null : systemMediaCommands.previoustrack);
+  setBrowserMediaAction('nexttrack', availableSkipIndex(1) === -1 ? null : systemMediaCommands.nexttrack);
+  syncNativeMediaPlayback();
+}
+if (androidMedia) window.CEMMediaController = {
+  refresh: syncNativeMediaPlayback,
+  command(action, positionMs) {
+    if (Object.hasOwn(systemMediaCommands, action)) systemMediaCommands[action]({ seekTime: positionMs / 1000 });
+  }
+};
 function onPlayState() {
   const playing = !!player.currentId && !audio.paused && !audio.ended;
   for (const id of ['miniPlay', 'npPlay']) { $('#' + id).innerHTML = icon(playing ? 'pause' : 'play'); $('#' + id).setAttribute('aria-label', playing ? 'Pausar' : 'Reproducir'); }
-  if (navigator.mediaSession) { try { navigator.mediaSession.playbackState = player.currentId ? playing ? 'playing' : 'paused' : 'none'; } catch {} }
+  if (browserMedia) { try { browserMedia.playbackState = player.currentId ? playing ? 'playing' : 'paused' : 'none'; } catch {} }
+  syncNativeMediaPlayback();
   markCurrent(); saveSession();
 }
 function onSongChange() {
   const s = player.song; $('#mini').hidden = !s; document.body.classList.toggle('has-player', !!s);
-  if (!s) return;
+  if (!s) { syncSystemSkipActions(); onPlayState(); setMediaSession(); return; }
   for (const id of ['miniTitle', 'npTitle']) $('#' + id).textContent = s.title;
   for (const id of ['miniArtist', 'npArtist']) $('#' + id).textContent = s.artist || 'Artista desconocido';
   for (const id of ['miniArt', 'npArt']) { const img = $('#' + id); img.src = artUrl(s); img.onerror = () => { img.onerror = null; img.src = 'logo.jpg'; }; }
@@ -335,6 +386,7 @@ function syncModes() {
   $('#npRepeat').innerHTML = icon('repeat') + (player.repeat === 'one' ? '<span class="repeat-one">1</span>' : '');
   $('#npRepeat').setAttribute('aria-label', 'Repetir: ' + ({ off: 'desactivado', all: 'toda la cola', one: 'esta canción' })[player.repeat]);
   $('#queueCount').textContent = player.queue.length;
+  syncSystemSkipActions();
   const favorite = favorites.has(player.currentId);
   $('#npFavorite').classList.toggle('on', favorite); $('#npFavorite').setAttribute('aria-pressed', String(favorite));
   $('#npFavorite').setAttribute('aria-label', favorite ? 'Quitar de favoritos' : 'Agregar a favoritos');
@@ -446,7 +498,7 @@ async function deleteSong(id) {
   player.queue = player.queue.filter(i => i !== id); player.base = player.base.filter(i => i !== id);
   if (current) {
     if (nextId && songs.has(nextId)) player.load(player.queue.indexOf(nextId), wasPlaying);
-    else { ++playRequest; audio.pause(); audio.removeAttribute('src'); audio.load(); if (audioUrl) URL.revokeObjectURL(audioUrl); audioUrl = null; player.currentId = null; player.index = -1; store.set('cem.player.session', null); setNp(false); onSongChange(); if (navigator.mediaSession) navigator.mediaSession.metadata = null; }
+    else { ++playRequest; audio.pause(); audio.removeAttribute('src'); audio.load(); if (audioUrl) URL.revokeObjectURL(audioUrl); audioUrl = null; player.currentId = null; player.index = -1; store.set('cem.player.session', null); setNp(false); onSongChange(); }
   } else player.index = player.queue.indexOf(player.currentId);
   if (arts.has(id)) { URL.revokeObjectURL(arts.get(id)); arts.delete(id); }
   render(); syncModes(); saveSession(); toast('Canción eliminada de esta biblioteca.');
@@ -744,9 +796,9 @@ function applyTheme(theme) {
 $('#themeSelect').onchange = event => applyTheme(event.target.value);
 $('#backgroundHelp').onclick = () => openSheet('Escuchar con la pantalla bloqueada', body => {
   paragraph(body, 'Inicia la música tocando Reproducir. Luego puedes bloquear la pantalla o abrir otra app. No cierres ni fuerces la detención del reproductor.');
+  paragraph(body, 'Usa Anterior y Siguiente en los controles de reproducción de la pantalla bloqueada o del panel superior. Las flechas aparecen cuando hay otra canción en ese sentido.');
   paragraph(body, 'Android: si el sistema corta el audio, revisa que Chrome o la app instalada tengan permitido trabajar en segundo plano y que no estén restringidos por el ahorro de batería.');
   paragraph(body, 'iPhone: abre con Safari y usa Compartir → Añadir a pantalla de inicio. Los controles y el avance con la pantalla bloqueada pueden variar según iOS.');
-  paragraph(body, 'Prueba dos canciones cortas y bloquea la pantalla antes de que termine la primera. Comprueba que sigue la segunda. Esto permite verificar tu teléfono y su configuración.', 'muted');
 });
 let installEvent = null, updateReady = false, serviceWorkerRegistration = null;
 const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
